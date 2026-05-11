@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snake</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #121821;
+    --grid: #1a232f;
+    --snake: #4ade80;
+    --snake-head: #22c55e;
+    --food: #f87171;
+    --text: #e5e7eb;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1 {
+    margin: 0 0 12px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: var(--accent);
+  }
+  .hud {
+    display: flex; gap: 20px;
+    margin-bottom: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .hud b { color: var(--text); }
+  .wrap {
+    background: var(--panel);
+    padding: 12px;
+    border-radius: 12px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.4);
+  }
+  canvas {
+    display: block;
+    background: var(--grid);
+    border-radius: 6px;
+    image-rendering: pixelated;
+    touch-action: none;
+  }
+  .help {
+    margin-top: 14px;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+    max-width: 360px;
+    line-height: 1.5;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center; justify-content: center;
+    flex-direction: column;
+    background: rgba(11, 15, 20, 0.85);
+    border-radius: 6px;
+    text-align: center;
+    padding: 20px;
+  }
+  .overlay.show { display: flex; }
+  .overlay h2 { margin: 0 0 8px; color: var(--accent); }
+  .overlay p { margin: 4px 0; color: var(--muted); }
+  .overlay button {
+    margin-top: 14px;
+    padding: 10px 20px;
+    background: var(--accent);
+    color: var(--bg);
+    border: none;
+    border-radius: 6px;
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .overlay button:hover { filter: brightness(1.1); }
+  .canvas-wrap { position: relative; }
+</style>
+</head>
+<body>
+  <h1>SNAKE</h1>
+  <div class="hud">
+    <span>Score: <b id="score">0</b></span>
+    <span>Best: <b id="best">0</b></span>
+  </div>
+  <div class="wrap">
+    <div class="canvas-wrap">
+      <canvas id="game" width="400" height="400"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 id="overlayTitle">Ready?</h2>
+        <p id="overlaySub">Use arrow keys or WASD. Swipe on mobile.</p>
+        <button id="startBtn">Play</button>
+      </div>
+    </div>
+  </div>
+  <p class="help">Arrows / WASD to move &middot; <b>P</b> to pause &middot; <b>R</b> to restart</p>
+
+<script>
+(function () {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlayTitle');
+  const overlaySub = document.getElementById('overlaySub');
+  const startBtn = document.getElementById('startBtn');
+
+  const CELL = 20;
+  const COLS = canvas.width / CELL;
+  const ROWS = canvas.height / CELL;
+
+  let snake, dir, nextDir, food, score, best, alive, paused, tickMs, accum, lastT;
+
+  best = parseInt(localStorage.getItem('snake.best') || '0', 10);
+  bestEl.textContent = best;
+
+  function reset() {
+    snake = [{x: 10, y: 10}, {x: 9, y: 10}, {x: 8, y: 10}];
+    dir = {x: 1, y: 0};
+    nextDir = {x: 1, y: 0};
+    score = 0;
+    tickMs = 110;
+    accum = 0;
+    lastT = performance.now();
+    alive = true;
+    paused = false;
+    placeFood();
+    scoreEl.textContent = score;
+  }
+
+  function placeFood() {
+    while (true) {
+      const f = { x: Math.floor(Math.random() * COLS), y: Math.floor(Math.random() * ROWS) };
+      if (!snake.some(s => s.x === f.x && s.y === f.y)) { food = f; return; }
+    }
+  }
+
+  function step() {
+    if (!alive || paused) return;
+    if ((nextDir.x !== -dir.x || nextDir.y !== -dir.y) && (nextDir.x !== 0 || nextDir.y !== 0)) {
+      dir = nextDir;
+    }
+    const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+    if (head.x < 0 || head.y < 0 || head.x >= COLS || head.y >= ROWS) return die();
+    if (snake.some(s => s.x === head.x && s.y === head.y)) return die();
+    snake.unshift(head);
+    if (head.x === food.x && head.y === food.y) {
+      score++;
+      scoreEl.textContent = score;
+      if (score > best) {
+        best = score;
+        bestEl.textContent = best;
+        localStorage.setItem('snake.best', String(best));
+      }
+      tickMs = Math.max(55, tickMs - 2);
+      placeFood();
+    } else {
+      snake.pop();
+    }
+  }
+
+  function die() {
+    alive = false;
+    overlayTitle.textContent = 'Game Over';
+    overlaySub.textContent = 'Score: ' + score + (score === best && score > 0 ? ' — new best!' : '');
+    startBtn.textContent = 'Play again';
+    overlay.classList.add('show');
+  }
+
+  function draw() {
+    ctx.fillStyle = getCss('--grid');
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = getCss('--food');
+    ctx.beginPath();
+    const fx = food.x * CELL + CELL / 2;
+    const fy = food.y * CELL + CELL / 2;
+    ctx.arc(fx, fy, CELL / 2 - 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (let i = snake.length - 1; i >= 0; i--) {
+      const s = snake[i];
+      ctx.fillStyle = i === 0 ? getCss('--snake-head') : getCss('--snake');
+      const pad = i === 0 ? 1 : 2;
+      ctx.fillRect(s.x * CELL + pad, s.y * CELL + pad, CELL - pad * 2, CELL - pad * 2);
+    }
+  }
+
+  function getCss(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  function loop(t) {
+    const dt = t - lastT;
+    lastT = t;
+    if (alive && !paused) {
+      accum += dt;
+      while (accum >= tickMs) {
+        step();
+        accum -= tickMs;
+      }
+    }
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function setDir(x, y) {
+    if (!alive) return;
+    if (x === -dir.x && y === -dir.y) return;
+    nextDir = { x, y };
+  }
+
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (k === 'arrowup' || k === 'w') { setDir(0, -1); e.preventDefault(); }
+    else if (k === 'arrowdown' || k === 's') { setDir(0, 1); e.preventDefault(); }
+    else if (k === 'arrowleft' || k === 'a') { setDir(-1, 0); e.preventDefault(); }
+    else if (k === 'arrowright' || k === 'd') { setDir(1, 0); e.preventDefault(); }
+    else if (k === 'p') { if (alive) { paused = !paused; if (paused) { overlayTitle.textContent = 'Paused'; overlaySub.textContent = 'Press P to resume'; startBtn.textContent = 'Resume'; overlay.classList.add('show'); } else { overlay.classList.remove('show'); } } }
+    else if (k === 'r') { reset(); overlay.classList.remove('show'); }
+  });
+
+  let touchStart = null;
+  canvas.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    touchStart = { x: t.clientX, y: t.clientY };
+  }, { passive: true });
+  canvas.addEventListener('touchmove', (e) => {
+    if (!touchStart) return;
+    const t = e.touches[0];
+    const dx = t.clientX - touchStart.x;
+    const dy = t.clientY - touchStart.y;
+    if (Math.abs(dx) < 20 && Math.abs(dy) < 20) return;
+    if (Math.abs(dx) > Math.abs(dy)) setDir(dx > 0 ? 1 : -1, 0);
+    else setDir(0, dy > 0 ? 1 : -1);
+    touchStart = null;
+    e.preventDefault();
+  }, { passive: false });
+
+  startBtn.addEventListener('click', () => {
+    if (!alive) reset();
+    paused = false;
+    overlay.classList.remove('show');
+  });
+
+  reset();
+  overlayTitle.textContent = 'Snake';
+  overlaySub.textContent = 'Arrows/WASD to move. Swipe on mobile.';
+  startBtn.textContent = 'Play';
+  overlay.classList.add('show');
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
